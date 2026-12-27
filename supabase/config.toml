@@ -1,0 +1,7 @@
+project_id = "nafixhbrnqrwleoxqagv"
+
+[functions.create-account]
+verify_jwt = false
+
+[functions.reset-member-password]
+verify_jwt = true

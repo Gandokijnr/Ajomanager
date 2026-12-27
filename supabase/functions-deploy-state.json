@@ -1,0 +1,9 @@
+{
+  "projectId": "73958610",
+  "functions": {
+    "create-account": {
+      "hasChanged": false,
+      "hash": "541ba60848bea6972d7c64cff254619115835930fb9efa7d7141c359bcffc5f2"
+    }
+  }
+}
