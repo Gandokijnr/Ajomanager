@@ -1,32 +1,37 @@
 export default defineNuxtRouteMiddleware(async (to) => {
   const { user, profile, loading, init } = useAuth();
-  if (loading.value) {
-    await init();
-  }
+  if (loading.value) await init();
 
-  const isAuthPage = to.path === '/login' || to.path === '/admin/register';
+  const isLoginPage = to.path === '/login';
+  const isAdminRegistrationPage = to.path === '/admin/register';
+  const isAuthPage = isLoginPage || isAdminRegistrationPage;
+  const destination = profile.value?.role === 'admin' ? '/admin' : '/dashboard';
+
+  // A valid session must have an active profile. useAuth discards sessions
+  // that are missing a profile or belong to an inactive account.
+  if (user.value && (!profile.value || profile.value.status !== 'active')) {
+    return navigateTo('/login', { replace: true });
+  }
 
   if (!user.value && !isAuthPage) {
-    return navigateTo('/login');
-  }
-
-  if (user.value && to.path === '/login') {
-    return navigateTo(profile.value?.role === 'admin' ? '/admin' : '/dashboard');
-  }
-
-  if (user.value && !profile.value && loading.value === false) {
-    // Profile still missing (e.g. auth user without profile row): block.
-    if (to.path !== '/login') {
-      return navigateTo('/login');
-    }
+    return navigateTo('/login', { replace: true });
   }
 
   if (user.value && profile.value) {
-    if (to.path.startsWith('/admin') && profile.value.role !== 'admin') {
-      return navigateTo('/dashboard');
+    if (isLoginPage || to.path === '/') {
+      return navigateTo(destination, { replace: true });
     }
-    if (to.path.startsWith('/dashboard') && profile.value.role === 'admin') {
-      return navigateTo('/admin');
+
+    if (isAdminRegistrationPage) {
+      return navigateTo(destination, { replace: true });
+    }
+
+    if (to.path.startsWith('/admin') && profile.value.role !== 'admin') {
+      return navigateTo('/dashboard', { replace: true });
+    }
+
+    if (to.path.startsWith('/dashboard') && profile.value.role !== 'member') {
+      return navigateTo('/admin', { replace: true });
     }
   }
 });
