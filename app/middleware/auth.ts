@@ -23,7 +23,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
 
     if (isAdminRegistrationPage) {
-      return navigateTo(destination, { replace: true });
+      // The registration function allows active admins to invite another
+      // admin. Keep this page available to them; members stay in their area.
+      if (profile.value.role !== 'admin') {
+        return navigateTo('/dashboard', { replace: true });
+      }
+      return;
     }
 
     if (to.path.startsWith('/admin') && profile.value.role !== 'admin') {
