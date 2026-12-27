@@ -25,12 +25,25 @@
             </button>
           </nav>
         </div>
-        <button
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
-          @click="signOut"
-        >
-          Sign out
-        </button>
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="hidden sm:block text-right">
+            <p class="text-sm font-semibold text-slate-900">{{ profile?.full_name }}</p>
+            <p class="text-xs text-slate-500">{{ profile?.email || profile?.phone }}</p>
+          </div>
+          <div
+            class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-sm font-semibold"
+            :aria-label="`${profile?.full_name || 'Admin'} profile`"
+            :title="profile?.full_name || 'Admin profile'"
+          >
+            {{ profile?.full_name?.trim().charAt(0).toUpperCase() || 'A' }}
+          </div>
+          <button
+            class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+            @click="signOut"
+          >
+            Sign out
+          </button>
+        </div>
       </div>
     </header>
 
@@ -220,9 +233,10 @@
             <form class="rounded-xl border border-slate-200 p-4 space-y-3" @submit.prevent="submitAdjustment">
               <h4 class="text-sm font-semibold text-slate-900">Adjust balance manually</h4>
               <input
-                v-model.number="adjustForm.amount"
-                type="number"
-                step="0.01"
+                :value="adjustForm.amount"
+                type="text"
+                inputmode="decimal"
+                @input="setAdjustAmount"
                 placeholder="Amount (₦)"
                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               />
@@ -366,11 +380,11 @@
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-sm font-medium text-slate-700 mb-1">Contribution amount (₦)</label>
-              <input v-model.number="memberForm.contribution_amount" type="number" min="1" step="0.01" required class="input" />
+              <input :value="memberForm.contribution_amount" type="text" inputmode="decimal" required class="input" placeholder="2,000" @input="setMemberAmount('contribution_amount', $event)" />
             </div>
             <div>
               <label class="block text-sm font-medium text-slate-700 mb-1">Opening balance (₦)</label>
-              <input v-model.number="memberForm.opening_balance" type="number" min="0" step="0.01" class="input" />
+              <input :value="memberForm.opening_balance" type="text" inputmode="decimal" class="input" placeholder="0" @input="setMemberAmount('opening_balance', $event)" />
             </div>
           </div>
           <p v-if="!editingMember" class="text-xs text-slate-500">
@@ -408,6 +422,8 @@
 </template>
 
 <script setup lang="ts">
+import { getFunctionErrorMessage } from '~/utils/function-error';
+import { formatAmountInput, formatAmountValue, parseAmountInput } from '~/utils/amount-input';
 import type { Profile, PaymentNotification, Contribution, GroupSettings } from '~/types';
 
 definePageMeta({ middleware: 'auth' });
@@ -442,14 +458,26 @@ const memberForm = reactive({
   full_name: '',
   phone: '',
   email: '',
-  contribution_amount: null as number | null,
-  opening_balance: 0,
+  contribution_amount: '',
+  opening_balance: '',
   status: 'active' as 'active' | 'inactive',
 });
 
 const adjustBusy = ref(false);
 const adjustError = ref('');
-const adjustForm = reactive({ amount: null as number | null, reason: '' });
+const adjustForm = reactive({ amount: '', reason: '' });
+
+function setMemberAmount(field: 'contribution_amount' | 'opening_balance', event: Event) {
+  const input = event.target as HTMLInputElement;
+  memberForm[field] = formatAmountInput(input.value);
+  input.value = memberForm[field];
+}
+
+function setAdjustAmount(event: Event) {
+  const input = event.target as HTMLInputElement;
+  adjustForm.amount = formatAmountInput(input.value);
+  input.value = adjustForm.amount;
+}
 
 const settingsBusy = ref(false);
 const settingsError = ref('');
@@ -571,8 +599,8 @@ function openMemberModal(m?: Profile) {
   memberForm.full_name = m?.full_name ?? '';
   memberForm.phone = m?.phone ?? '';
   memberForm.email = m?.email ?? '';
-  memberForm.contribution_amount = m ? Number(m.contribution_amount) : null;
-  memberForm.opening_balance = 0;
+  memberForm.contribution_amount = formatAmountValue(m ? Number(m.contribution_amount) : null);
+  memberForm.opening_balance = '';
   memberForm.status = m?.status ?? 'active';
   if (m) selectedMember.value = m;
   memberModal.value = true;
@@ -580,8 +608,14 @@ function openMemberModal(m?: Profile) {
 
 async function saveMember() {
   memberError.value = '';
-  if (!memberForm.contribution_amount || memberForm.contribution_amount <= 0) {
+  const contributionAmount = parseAmountInput(memberForm.contribution_amount);
+  const openingBalance = parseAmountInput(memberForm.opening_balance) ?? 0;
+  if (!contributionAmount || contributionAmount <= 0) {
     memberError.value = 'Enter a contribution amount greater than zero.';
+    return;
+  }
+  if (openingBalance < 0) {
+    memberError.value = 'Opening balance cannot be negative.';
     return;
   }
   memberBusy.value = true;
@@ -593,7 +627,7 @@ async function saveMember() {
         full_name: memberForm.full_name.trim(),
         phone: memberForm.phone.trim(),
         email: memberForm.email.trim() || null,
-        contribution_amount: memberForm.contribution_amount,
+        contribution_amount: contributionAmount,
         status: memberForm.status,
       })
       .eq('id', editingMember.value.id);
@@ -612,8 +646,8 @@ async function saveMember() {
       full_name: memberForm.full_name.trim(),
       phone: memberForm.phone.trim(),
       email: memberForm.email.trim(),
-      contribution_amount: memberForm.contribution_amount,
-      opening_balance: Number(memberForm.opening_balance) || 0,
+      contribution_amount: contributionAmount,
+      opening_balance: openingBalance,
       status: memberForm.status,
       role: 'member',
       password: null,
@@ -621,7 +655,10 @@ async function saveMember() {
   });
   memberBusy.value = false;
   if (error) {
-    memberError.value = error.message;
+    memberError.value = await getFunctionErrorMessage(
+      error,
+      'Could not create the member account. Check the email and phone number.',
+    );
     return;
   }
   if (data && data.ok === false) {
@@ -648,7 +685,8 @@ async function submitAdjustment() {
   adjustError.value = '';
   const member = selectedMember.value;
   if (!member) return;
-  if (!adjustForm.amount || adjustForm.amount === 0) {
+  const amount = parseAmountInput(adjustForm.amount);
+  if (amount == null || amount === 0) {
     adjustError.value = 'Enter an adjustment amount.';
     return;
   }
@@ -659,7 +697,7 @@ async function submitAdjustment() {
   adjustBusy.value = true;
   const { error } = await supabase.from('contributions').insert({
     member_id: member.id,
-    amount: adjustForm.amount,
+    amount,
     type: 'adjustment',
     note: adjustForm.reason.trim(),
     created_by: profile.value?.id,
@@ -669,7 +707,7 @@ async function submitAdjustment() {
     adjustError.value = error.message;
     return;
   }
-  adjustForm.amount = null;
+  adjustForm.amount = '';
   adjustForm.reason = '';
   await loadAll();
 }

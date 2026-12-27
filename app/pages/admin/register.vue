@@ -17,6 +17,9 @@
               v-model="form.fullName"
               type="text"
               required
+              maxlength="120"
+              minlength="2"
+              pattern=".*\S.*"
               autocomplete="name"
               class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               placeholder="Your full name"
@@ -28,6 +31,7 @@
             <input
               v-model="form.phone"
               type="tel"
+              maxlength="24"
               autocomplete="tel"
               class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               placeholder="0803 000 0000"
@@ -40,6 +44,7 @@
               v-model="form.email"
               type="email"
               required
+              maxlength="254"
               autocomplete="email"
               class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               placeholder="you@example.com"
@@ -53,6 +58,7 @@
               type="password"
               required
               minlength="8"
+              maxlength="128"
               autocomplete="new-password"
               class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               placeholder="At least 8 characters"
@@ -93,6 +99,8 @@
 </template>
 
 <script setup lang="ts">
+import { getFunctionErrorMessage } from '~/utils/function-error';
+
 definePageMeta({ middleware: 'auth' });
 useHead({ meta: [{ name: 'robots', content: 'noindex,nofollow,noarchive' }] });
 
@@ -104,6 +112,19 @@ const busy = ref(false);
 
 async function submit() {
   error.value = '';
+  form.fullName = form.fullName.normalize('NFKC').replace(/[\u0000-\u001F\u007F-\u009F]/g, '').replace(/\s+/g, ' ').trim();
+  form.email = form.email.normalize('NFKC').trim().toLowerCase();
+  form.phone = form.phone.normalize('NFKC').replace(/[\u0000-\u001F\u007F-\u009F]/g, '').trim();
+
+  if (form.fullName.length < 2 || form.fullName.length > 120) {
+    error.value = 'Full name must be between 2 and 120 characters.';
+    return;
+  }
+  if (form.password.length < 8 || form.password.length > 128 || !/\S/.test(form.password)) {
+    error.value = 'Password must be between 8 and 128 characters and cannot be blank.';
+    return;
+  }
+
   busy.value = true;
   try {
     const { data, error: functionError } = await supabase.functions.invoke('create-account', {
@@ -116,7 +137,12 @@ async function submit() {
         invite_code: form.inviteCode,
       },
     });
-    if (functionError) throw new Error(functionError.message);
+    if (functionError) {
+      throw new Error(await getFunctionErrorMessage(
+        functionError,
+        'Could not create the admin account. Check the email and try again.',
+      ));
+    }
     if (data?.ok !== true) {
       throw new Error(data?.error || 'Could not create the admin account');
     }

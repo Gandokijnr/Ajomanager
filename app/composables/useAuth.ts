@@ -98,10 +98,14 @@ export function useAuth() {
     authenticating.value = true;
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+        email: email.normalize('NFKC').trim().toLowerCase(),
         password,
       });
-      if (error) throw error;
+      if (error) {
+        throw new Error(error.status === 400 || error.status === 401
+          ? 'Email or password is incorrect.'
+          : 'Sign-in is temporarily unavailable. Please try again.');
+      }
       if (!data.user) throw new Error('Sign-in did not return an account. Please try again.');
 
       user.value = data.user;

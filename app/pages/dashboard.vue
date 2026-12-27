@@ -115,13 +115,13 @@
           <div>
             <label class="block text-sm font-medium text-slate-700 mb-1">Amount transferred (₦)</label>
             <input
-              v-model.number="form.amount"
-              type="number"
-              min="1"
-              step="0.01"
+              :value="form.amount"
+              type="text"
+              inputmode="decimal"
               required
+              @input="setPaymentAmount"
               class="w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-              placeholder="5000"
+              placeholder="5,000"
             />
           </div>
           <div>
@@ -179,6 +179,7 @@
 
 <script setup lang="ts">
 import type { PaymentNotification, GroupSettings } from '~/types';
+import { formatAmountInput, parseAmountInput } from '~/utils/amount-input';
 
 definePageMeta({ middleware: 'auth' });
 
@@ -192,7 +193,13 @@ const busy = ref(false);
 const formError = ref('');
 const submitted = ref(false);
 const copied = ref(false);
-const form = reactive({ amount: null as number | null, paymentDate: '', reference: '', file: null as File | null });
+const form = reactive({ amount: '', paymentDate: '', reference: '', file: null as File | null });
+
+function setPaymentAmount(event: Event) {
+  const input = event.target as HTMLInputElement;
+  form.amount = formatAmountInput(input.value);
+  input.value = form.amount;
+}
 
 function onFileChange(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -238,7 +245,8 @@ async function copyAccount() {
 async function submitNotification() {
   if (!profile.value) return;
   formError.value = '';
-  if (!form.amount || form.amount <= 0) {
+  const amount = parseAmountInput(form.amount);
+  if (amount == null || amount <= 0) {
     formError.value = 'Enter the amount you transferred.';
     return;
   }
@@ -261,7 +269,7 @@ async function submitNotification() {
     }
   }
   const { error } = await supabase.from('payment_notifications').insert({
-    amount: form.amount,
+    amount,
     payment_date: form.paymentDate,
     reference: form.reference.trim(),
     receipt_path: receiptPath,
@@ -279,7 +287,7 @@ async function submitNotification() {
   notifications.value = (data ?? []) as PaymentNotification[];
   showForm.value = false;
   submitted.value = true;
-  form.amount = null;
+  form.amount = '';
   form.paymentDate = '';
   form.reference = '';
   form.file = null;
