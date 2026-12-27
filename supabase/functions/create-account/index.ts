@@ -174,9 +174,6 @@ Deno.serve(async (req: Request) => {
       if (!/^\+?[0-9\s().-]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
         return respond(400, { ok: false, error: "Enter a valid phone number" });
       }
-      if (!(contributionAmount > 0)) {
-        return respond(400, { ok: false, error: "Contribution amount must be greater than zero" });
-      }
       if (openingBalance < 0) {
         return respond(400, { ok: false, error: "Opening balance cannot be negative" });
       }

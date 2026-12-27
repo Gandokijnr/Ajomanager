@@ -1,31 +1,31 @@
 <template>
   <div class="min-h-screen bg-slate-50">
     <header class="bg-white border-b border-slate-200 sticky top-0 z-40">
-      <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-6">
-          <div class="flex items-center gap-2">
+      <div class="max-w-6xl mx-auto px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
+          <div class="flex items-center gap-2 shrink-0">
             <div class="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center">
               <span class="text-white text-sm font-bold">A</span>
             </div>
             <span class="font-bold text-slate-900 hidden sm:block">Ajo Manager</span>
           </div>
-          <nav class="flex gap-1">
+          <nav aria-label="Admin sections" class="flex w-full gap-1 overflow-x-auto pb-1 sm:w-auto sm:overflow-visible sm:pb-0">
             <button
               v-for="tab in tabs"
               :key="tab.id"
-              class="rounded-lg px-3 py-2 text-sm font-medium transition-colors"
+              class="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors sm:px-3"
               :class="activeTab === tab.id ? 'bg-emerald-50 text-emerald-700' : 'text-slate-600 hover:bg-slate-100'"
               @click="activeTab = tab.id"
             >
               {{ tab.label }}
               <span
-                v-if="tab.id === 'payments' && pendingCount > 0"
+                v-if="(tab.id === 'payments' && pendingCount > 0) || (tab.id === 'loans' && pendingLoanCount > 0)"
                 class="ml-1.5 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
-              >{{ pendingCount }}</span>
+              >{{ tab.id === 'loans' ? pendingLoanCount : pendingCount }}</span>
             </button>
           </nav>
         </div>
-        <div class="flex items-center gap-3 shrink-0">
+        <div class="flex self-end items-center gap-2.5 shrink-0 sm:self-auto sm:gap-3">
           <div class="hidden sm:block text-right">
             <p class="text-sm font-semibold text-slate-900">{{ profile?.full_name }}</p>
             <p class="text-xs text-slate-500">{{ profile?.email || profile?.phone }}</p>
@@ -56,16 +56,16 @@
             <p class="text-2xl font-bold text-slate-900 mt-1">{{ members.length }}</p>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <p class="text-xs text-slate-500">Total contributions</p>
-            <p class="text-2xl font-bold text-emerald-700 mt-1">{{ formatNaira(totalCollected) }}</p>
+            <p class="text-xs text-slate-500">Payout per turn</p>
+            <p class="text-2xl font-bold text-emerald-700 mt-1">{{ currentCycle ? formatNaira(currentCycle.payout_amount) : 'Not set' }}</p>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-5">
             <p class="text-xs text-slate-500">Pending payments</p>
             <p class="text-2xl font-bold text-amber-600 mt-1">{{ pendingCount }}</p>
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <p class="text-xs text-slate-500">Outstanding (expected)</p>
-            <p class="text-2xl font-bold text-red-600 mt-1">{{ formatNaira(totalOutstanding) }}</p>
+            <p class="text-xs text-slate-500">Next to pack</p>
+            <p class="text-lg font-bold text-slate-900 mt-1">{{ currentTurn?.member_name || (currentCycle?.status === 'completed' ? 'Cycle complete' : 'Not set') }}</p>
           </div>
         </div>
 
@@ -78,18 +78,16 @@
               <thead>
                 <tr class="text-left text-xs text-slate-500 border-b border-slate-200">
                   <th class="px-5 py-3 font-medium">Member</th>
-                  <th class="px-5 py-3 font-medium">Expected</th>
-                  <th class="px-5 py-3 font-medium">Paid</th>
-                  <th class="px-5 py-3 font-medium">Outstanding</th>
+                  <th class="px-5 py-3 font-medium">Total contributed</th>
+                  <th class="px-5 py-3 font-medium">Payout turn</th>
                   <th class="px-5 py-3 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100">
                 <tr v-for="m in members" :key="m.id">
                   <td class="px-5 py-3 font-medium text-slate-900">{{ m.full_name }}</td>
-                  <td class="px-5 py-3 text-slate-600">{{ formatNaira(m.contribution_amount) }}</td>
                   <td class="px-5 py-3 text-emerald-700 font-medium">{{ formatNaira(memberPaid(m.id)) }}</td>
-                  <td class="px-5 py-3 text-red-600">{{ formatNaira(memberOutstanding(m)) }}</td>
+                  <td class="px-5 py-3 text-slate-600">{{ memberTurnStatus(m.id) }}</td>
                   <td class="px-5 py-3">
                     <span :class="m.status === 'active' ? 'text-emerald-700' : 'text-slate-400'" class="font-medium">
                       {{ m.status === 'active' ? 'Active' : 'Inactive' }}
@@ -99,6 +97,124 @@
               </tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <!-- AJO ROTATION -->
+      <section v-if="activeTab === 'rotation'" class="space-y-4">
+        <div v-if="currentCycle && !showCycleForm" class="space-y-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-5">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div>
+                <h2 class="font-semibold text-slate-900">Ajo payout cycle</h2>
+                <p class="text-sm text-slate-500 mt-1">
+                  {{ currentCycle.frequency === 'monthly' ? 'Monthly' : 'Yearly' }} turns · started {{ formatDate(currentCycle.starts_on) }}
+                </p>
+              </div>
+              <div class="text-left sm:text-right">
+                <p class="text-xs text-slate-500">Payout for each turn</p>
+                <p class="text-xl font-bold text-emerald-700">{{ formatNaira(currentCycle.payout_amount) }}</p>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="currentCycle.status === 'active' && currentTurn" class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wide text-emerald-700">Next to pack · turn {{ currentTurn.position }}</p>
+              <h3 class="text-xl font-bold text-slate-900 mt-1">{{ currentTurn.member_name }}</h3>
+              <p class="text-sm text-slate-500">Scheduled {{ formatDate(currentTurn.payout_date) }}</p>
+            </div>
+            <div>
+              <div class="flex flex-col gap-1 text-sm mb-1 sm:flex-row sm:justify-between">
+                <span class="text-slate-600">Confirmed for this turn</span>
+                <span class="font-semibold text-slate-900 break-words">{{ formatNaira(turnCollected(currentTurn.id)) }} / {{ formatNaira(currentCycle.payout_amount) }}</span>
+              </div>
+              <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full bg-emerald-500" :style="{ width: `${turnProgress(currentTurn.id)}%` }"></div>
+              </div>
+            </div>
+            <p v-if="payoutError" class="text-sm text-red-600">{{ payoutError }}</p>
+            <button
+              class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              :disabled="payoutBusy || turnCollected(currentTurn.id) < Number(currentCycle.payout_amount)"
+              @click="markPayoutSent(currentTurn)"
+            >
+              {{ payoutBusy ? 'Saving…' : 'Mark payout sent' }}
+            </button>
+            <p v-if="turnCollected(currentTurn.id) < Number(currentCycle.payout_amount)" class="text-xs text-slate-500">
+              The confirmed contributions for this turn must reach the payout amount first.
+            </p>
+          </div>
+          <div v-else-if="currentCycle.status === 'completed'" class="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">
+            All members have packed their turn in this cycle. Start another cycle when the group is ready.
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200">
+              <h3 class="font-semibold text-slate-900">Payout order</h3>
+            </div>
+            <ol class="divide-y divide-slate-100">
+              <li v-for="turn in turns" :key="turn.id" class="px-5 py-3 flex items-center gap-3">
+                <span class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-sm font-semibold text-slate-700">{{ turn.position }}</span>
+                <div class="min-w-0 flex-1">
+                  <p class="font-medium text-slate-900">{{ turn.member_name }}</p>
+                  <p class="text-xs text-slate-500">{{ formatDate(turn.payout_date) }}</p>
+                </div>
+                <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="turn.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : turn.id === currentTurn?.id ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'">
+                  {{ turn.status === 'paid' ? 'Packed' : turn.id === currentTurn?.id ? 'Next' : 'Waiting' }}
+                </span>
+              </li>
+            </ol>
+          </div>
+
+          <button
+            v-if="currentCycle.status === 'completed'"
+            class="rounded-lg border border-emerald-300 px-4 py-2.5 text-sm font-medium text-emerald-800 hover:bg-emerald-50"
+            @click="showCycleForm = true"
+          >
+            Set up next cycle
+          </button>
+        </div>
+
+        <div v-else class="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+          <div>
+            <h2 class="font-semibold text-slate-900">Set up an Ajo cycle</h2>
+            <p class="text-sm text-slate-500 mt-1">Set the payout each member receives, choose the cadence, and arrange the turn order.</p>
+          </div>
+          <div class="grid sm:grid-cols-3 gap-3">
+            <label class="block text-sm font-medium text-slate-700">
+              Payout per turn (₦)
+              <input :value="cycleForm.payout_amount" type="text" inputmode="decimal" class="input mt-1" placeholder="2,000,000" @input="setCycleAmount" />
+            </label>
+            <label class="block text-sm font-medium text-slate-700">
+              Frequency
+              <select v-model="cycleForm.frequency" class="input mt-1">
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </label>
+            <label class="block text-sm font-medium text-slate-700">
+              First payout date
+              <input v-model="cycleForm.starts_on" type="date" class="input mt-1" />
+            </label>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-slate-900">Arrange members</h3>
+            <p class="text-xs text-slate-500 mt-1">Every active member must have one turn. Use the arrows to set the order.</p>
+            <div v-if="orderedMembers.length" class="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200">
+              <div v-for="(member, index) in orderedMembers" :key="member.id" class="px-3 py-2 flex items-center gap-3">
+                <span class="w-7 text-center text-sm font-semibold text-slate-500">{{ index + 1 }}</span>
+                <span class="flex-1 text-sm font-medium text-slate-900">{{ member.full_name }}</span>
+                <button type="button" class="rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-40" :disabled="index === 0" aria-label="Move up" @click="movePayoutMember(index, -1)">↑</button>
+                <button type="button" class="rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-40" :disabled="index === orderedMembers.length - 1" aria-label="Move down" @click="movePayoutMember(index, 1)">↓</button>
+              </div>
+            </div>
+            <p v-else class="mt-3 text-sm text-slate-500">Add at least one active member before setting up the payout order.</p>
+          </div>
+          <p v-if="cycleError" class="text-sm text-red-600">{{ cycleError }}</p>
+          <button class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50" :disabled="cycleBusy || orderedMembers.length === 0" @click="startCycle">
+            {{ cycleBusy ? 'Creating cycle…' : 'Start Ajo cycle' }}
+          </button>
         </div>
       </section>
 
@@ -131,7 +247,7 @@
               >
                 <div>
                   <p class="font-medium text-slate-900">{{ m.full_name }}</p>
-                  <p class="text-xs text-slate-500 mt-0.5">{{ m.phone }} · {{ formatNaira(m.contribution_amount) }} per cycle</p>
+                  <p class="text-xs text-slate-500 mt-0.5">{{ m.phone }} · {{ formatNaira(memberPaid(m.id)) }} contributed</p>
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
                   <span
@@ -160,12 +276,12 @@
 
             <div class="grid grid-cols-2 gap-3">
               <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                <p class="text-xs text-slate-500">Paid so far</p>
+                <p class="text-xs text-slate-500">Total contributed</p>
                 <p class="font-bold text-emerald-700">{{ formatNaira(memberPaid(selectedMember.id)) }}</p>
               </div>
               <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                <p class="text-xs text-slate-500">Outstanding</p>
-                <p class="font-bold text-red-600">{{ formatNaira(memberOutstanding(selectedMember)) }}</p>
+                <p class="text-xs text-slate-500">Payout turn</p>
+                <p class="font-bold text-slate-900">{{ memberTurnStatus(selectedMember.id) }}</p>
               </div>
             </div>
 
@@ -306,8 +422,46 @@
         </div>
       </section>
 
+      <!-- LOANS -->
+      <section v-if="activeTab === 'loans'" class="space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-200">
+            <h2 class="font-semibold text-slate-900">Loan applications</h2>
+            <p class="text-sm text-slate-500 mt-1">Review each request and record when an approved loan is paid out.</p>
+          </div>
+          <div v-if="loanApplications.length === 0" class="px-5 py-10 text-center text-sm text-slate-500">No loan applications yet.</div>
+          <ul v-else class="divide-y divide-slate-100">
+            <li v-for="application in loanApplications" :key="application.id" class="px-5 py-4 space-y-3">
+              <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                <div>
+                  <p class="font-semibold text-slate-900">{{ memberName(application.member_id) }}</p>
+                  <p class="text-xs text-slate-500">Applied {{ formatDate(application.created_at) }} · {{ application.term_months }} months at {{ application.monthly_interest_rate }}% monthly (simple)</p>
+                </div>
+                <span class="self-start rounded-full px-2.5 py-1 text-xs font-medium" :class="loanStatusClass(application.status)">{{ loanStatusLabel(application.status) }}</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
+                <div class="min-w-0 rounded-lg bg-slate-50 p-2"><p class="text-xs text-slate-500">Principal</p><p class="font-semibold break-words">{{ formatNaira(application.principal) }}</p></div>
+                <div class="min-w-0 rounded-lg bg-slate-50 p-2"><p class="text-xs text-slate-500">Interest</p><p class="font-semibold break-words">{{ formatNaira(application.interest_amount) }}</p></div>
+                <div class="min-w-0 rounded-lg bg-slate-50 p-2"><p class="text-xs text-slate-500">Total repayment</p><p class="font-semibold break-words">{{ formatNaira(application.total_repayment) }}</p></div>
+                <div class="min-w-0 rounded-lg bg-slate-50 p-2"><p class="text-xs text-slate-500">Monthly payment</p><p class="font-semibold break-words">{{ formatNaira(application.monthly_installment) }}</p></div>
+              </div>
+              <p v-if="application.member_note" class="text-sm text-slate-600">Member note: {{ application.member_note }}</p>
+              <p v-if="application.admin_note" class="text-sm text-slate-600">Admin note: {{ application.admin_note }}</p>
+              <p v-if="loanError" class="text-sm text-red-600">{{ loanError }}</p>
+              <div v-if="application.status === 'pending'" class="flex gap-2">
+                <button class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50" :disabled="loanBusy" @click="reviewLoan(application, 'approved')">Approve</button>
+                <button class="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50" :disabled="loanBusy" @click="reviewLoan(application, 'declined')">Decline</button>
+              </div>
+              <button v-else-if="application.status === 'approved'" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50" :disabled="loanBusy" @click="markLoanDisbursed(application)">
+                {{ loanBusy ? 'Saving…' : 'Mark loan paid out' }}
+              </button>
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <!-- SETTINGS -->
-      <section v-if="activeTab === 'settings'" class="max-w-xl">
+      <section v-if="activeTab === 'settings'" class="max-w-xl space-y-4">
         <div class="bg-white rounded-xl border border-slate-200 p-6">
           <h2 class="font-semibold text-slate-900 mb-1">Group bank account</h2>
           <p class="text-sm text-slate-500 mb-5">These details are shown to members on their dashboard.</p>
@@ -351,6 +505,26 @@
             </button>
           </form>
         </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-6">
+          <h2 class="font-semibold text-slate-900 mb-1">Loan policy</h2>
+          <p class="text-sm text-slate-500 mb-5">Interest is simple interest charged each month. Each application saves the current rate and selected term.</p>
+          <form class="space-y-4" @submit.prevent="saveLoanSettings">
+            <label class="block text-sm font-medium text-slate-700">
+              Monthly interest rate (%)
+              <input v-model="loanSettingsForm.monthly_interest_rate" type="number" min="0" max="100" step="0.01" required class="input mt-1" />
+            </label>
+            <label class="block text-sm font-medium text-slate-700">
+              Allowed repayment terms (months, comma separated)
+              <input v-model="loanSettingsForm.allowed_terms" type="text" required class="input mt-1" placeholder="1, 3, 6, 12" />
+            </label>
+            <p class="text-xs text-slate-500">Members choose one of these terms. Example: ₦100,000 at 10% monthly for 5 months means ₦50,000 interest and ₦150,000 total repayment.</p>
+            <p v-if="loanSettingsError" class="text-sm text-red-600">{{ loanSettingsError }}</p>
+            <p v-if="loanSettingsSaved" class="text-sm text-emerald-700">Loan policy saved.</p>
+            <button type="submit" :disabled="loanSettingsBusy" class="rounded-lg bg-emerald-600 px-5 py-2.5 text-white font-medium hover:bg-emerald-700 disabled:opacity-50">
+              {{ loanSettingsBusy ? 'Saving…' : 'Save loan policy' }}
+            </button>
+          </form>
+        </div>
       </section>
     </main>
 
@@ -377,15 +551,9 @@
             <label class="block text-sm font-medium text-slate-700 mb-1">Email (optional)</label>
             <input v-model="memberForm.email" type="email" class="input" placeholder="member@example.com" />
           </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-sm font-medium text-slate-700 mb-1">Contribution amount (₦)</label>
-              <input :value="memberForm.contribution_amount" type="text" inputmode="decimal" required class="input" placeholder="2,000" @input="setMemberAmount('contribution_amount', $event)" />
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-slate-700 mb-1">Opening balance (₦)</label>
-              <input :value="memberForm.opening_balance" type="text" inputmode="decimal" class="input" placeholder="0" @input="setMemberAmount('opening_balance', $event)" />
-            </div>
+          <div v-if="!editingMember">
+            <label class="block text-sm font-medium text-slate-700 mb-1">Opening balance (₦)</label>
+            <input :value="memberForm.opening_balance" type="text" inputmode="decimal" class="input" placeholder="0" @input="setMemberAmount" />
           </div>
           <p v-if="!editingMember" class="text-xs text-slate-500">
             Opening balance records contributions the member made before joining the platform. Leave 0 for new members.
@@ -423,8 +591,8 @@
 
 <script setup lang="ts">
 import { getFunctionErrorMessage } from '~/utils/function-error';
-import { formatAmountInput, formatAmountValue, parseAmountInput } from '~/utils/amount-input';
-import type { Profile, PaymentNotification, Contribution, GroupSettings } from '~/types';
+import { formatAmountInput, parseAmountInput } from '~/utils/amount-input';
+import type { AjoCycle, AjoTurn, LoanApplication, LoanSettings, Profile, PaymentNotification, Contribution, GroupSettings } from '~/types';
 
 definePageMeta({ middleware: 'auth' });
 
@@ -433,8 +601,10 @@ const { profile, signOut } = useAuth();
 
 const tabs = [
   { id: 'overview', label: 'Overview' },
+  { id: 'rotation', label: 'Ajo turns' },
   { id: 'members', label: 'Members' },
   { id: 'payments', label: 'Payments' },
+  { id: 'loans', label: 'Loans' },
   { id: 'settings', label: 'Bank Details' },
 ] as const;
 const activeTab = ref<(typeof tabs)[number]['id']>('overview');
@@ -444,6 +614,33 @@ const notifications = ref<PaymentNotification[]>([]);
 const allContributions = ref<Contribution[]>([]);
 const settings = ref<GroupSettings | null>(null);
 const selectedMember = ref<Profile | null>(null);
+const currentCycle = ref<AjoCycle | null>(null);
+const turns = ref<AjoTurn[]>([]);
+const loanSettings = ref<LoanSettings | null>(null);
+const loanApplications = ref<LoanApplication[]>([]);
+const orderedMemberIds = ref<string[]>([]);
+const showCycleForm = ref(false);
+const cycleBusy = ref(false);
+const cycleError = ref('');
+const payoutBusy = ref(false);
+const payoutError = ref('');
+const loanBusy = ref(false);
+const loanError = ref('');
+const loanSettingsBusy = ref(false);
+const loanSettingsError = ref('');
+const loanSettingsSaved = ref(false);
+
+function todayInputDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+const cycleForm = reactive({
+  payout_amount: '2,000,000',
+  frequency: 'monthly' as 'monthly' | 'yearly',
+  starts_on: todayInputDate(),
+});
+const loanSettingsForm = reactive({ monthly_interest_rate: '10', allowed_terms: '1, 3, 6, 12' });
 
 const memberSearch = ref('');
 const memberModal = ref(false);
@@ -458,7 +655,6 @@ const memberForm = reactive({
   full_name: '',
   phone: '',
   email: '',
-  contribution_amount: '',
   opening_balance: '',
   status: 'active' as 'active' | 'inactive',
 });
@@ -467,10 +663,10 @@ const adjustBusy = ref(false);
 const adjustError = ref('');
 const adjustForm = reactive({ amount: '', reason: '' });
 
-function setMemberAmount(field: 'contribution_amount' | 'opening_balance', event: Event) {
+function setMemberAmount(event: Event) {
   const input = event.target as HTMLInputElement;
-  memberForm[field] = formatAmountInput(input.value);
-  input.value = memberForm[field];
+  memberForm.opening_balance = formatAmountInput(input.value);
+  input.value = memberForm.opening_balance;
 }
 
 function setAdjustAmount(event: Event) {
@@ -478,6 +674,18 @@ function setAdjustAmount(event: Event) {
   adjustForm.amount = formatAmountInput(input.value);
   input.value = adjustForm.amount;
 }
+
+function setCycleAmount(event: Event) {
+  const input = event.target as HTMLInputElement;
+  cycleForm.payout_amount = formatAmountInput(input.value);
+  input.value = cycleForm.payout_amount;
+}
+
+const orderedMembers = computed(() => orderedMemberIds.value
+  .map((id) => members.value.find((member) => member.id === id))
+  .filter((member): member is Profile => Boolean(member && member.status === 'active')));
+
+const currentTurn = computed(() => turns.value.find((turn) => turn.status === 'queued') ?? null);
 
 const settingsBusy = ref(false);
 const settingsError = ref('');
@@ -493,12 +701,7 @@ const filteredMembers = computed(() => {
 });
 
 const pendingCount = computed(() => notifications.value.filter((n) => n.status === 'pending').length);
-const totalCollected = computed(() =>
-  allContributions.value.reduce((s, c) => s + Number(c.amount), 0)
-);
-const totalOutstanding = computed(() =>
-  members.value.reduce((s, m) => s + memberOutstanding(m), 0)
-);
+const pendingLoanCount = computed(() => loanApplications.value.filter((loan) => loan.status === 'pending').length);
 const sortedNotifications = computed(() => {
   const rank = { pending: 0, confirmed: 1, rejected: 2 } as const;
   return [...notifications.value].sort(
@@ -514,8 +717,23 @@ function memberPaid(memberId: string): number {
     .reduce((s, c) => s + Number(c.amount), 0);
 }
 
-function memberOutstanding(m: Profile): number {
-  return Math.max(Number(m.contribution_amount) - memberPaid(m.id), 0);
+function memberTurnStatus(memberId: string): string {
+  const turn = turns.value.find((item) => item.member_id === memberId);
+  if (!turn) return 'Not scheduled';
+  if (turn.status === 'paid') return 'Packed';
+  if (turn.id === currentTurn.value?.id) return 'Next in line';
+  return `Turn ${turn.position}`;
+}
+
+function turnCollected(turnId: string): number {
+  return allContributions.value
+    .filter((contribution) => contribution.turn_id === turnId)
+    .reduce((sum, contribution) => sum + Number(contribution.amount), 0);
+}
+
+function turnProgress(turnId: string): number {
+  if (!currentCycle.value) return 0;
+  return Math.min(100, turnCollected(turnId) / Number(currentCycle.value.payout_amount) * 100);
 }
 
 function contributionsFor(memberId: string): Contribution[] {
@@ -536,22 +754,110 @@ function statusTextClass(s: string) {
   return s === 'pending' ? 'text-amber-600' : s === 'confirmed' ? 'text-emerald-600' : 'text-red-600';
 }
 
+function loanStatusLabel(status: LoanApplication['status']) {
+  return status === 'disbursed' ? 'Paid out' : status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function loanStatusClass(status: LoanApplication['status']) {
+  if (status === 'approved' || status === 'disbursed') return 'bg-emerald-100 text-emerald-800';
+  if (status === 'declined') return 'bg-red-100 text-red-800';
+  return 'bg-amber-100 text-amber-800';
+}
+
 async function loadAll() {
-  const [membersRes, notifRes, contribRes, settingsRes] = await Promise.all([
+  const [membersRes, notifRes, contribRes, settingsRes, cycleRes, loanSettingsRes, loanApplicationsRes] = await Promise.all([
     supabase.from('profiles').select('*').eq('role', 'member').order('created_at', { ascending: false }),
     supabase.from('payment_notifications').select('*').order('created_at', { ascending: false }),
     supabase.from('contributions').select('*').order('created_at', { ascending: false }),
     supabase.from('group_settings').select('*').eq('id', 1).maybeSingle(),
+    supabase.from('ajo_cycles').select('*').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('loan_settings').select('*').eq('id', 1).maybeSingle(),
+    supabase.from('loan_applications').select('*').order('created_at', { ascending: false }),
   ]);
   if (!membersRes.error) members.value = (membersRes.data ?? []) as Profile[];
   if (!notifRes.error) notifications.value = (notifRes.data ?? []) as PaymentNotification[];
   if (!contribRes.error) allContributions.value = (contribRes.data ?? []) as Contribution[];
+  currentCycle.value = !cycleRes.error && cycleRes.data ? cycleRes.data as AjoCycle : null;
+  if (!loanSettingsRes.error && loanSettingsRes.data) {
+    loanSettings.value = loanSettingsRes.data as LoanSettings;
+    loanSettingsForm.monthly_interest_rate = String(loanSettings.value.monthly_interest_rate);
+    loanSettingsForm.allowed_terms = loanSettings.value.allowed_terms_months.join(', ');
+  }
+  if (!loanApplicationsRes.error) loanApplications.value = (loanApplicationsRes.data ?? []) as LoanApplication[];
+  if (currentCycle.value) {
+    const turnsRes = await supabase.from('ajo_turns').select('*')
+      .eq('cycle_id', currentCycle.value.id).order('position');
+    turns.value = (turnsRes.data ?? []) as AjoTurn[];
+  } else {
+    turns.value = [];
+  }
+
+  if (!currentCycle.value || currentCycle.value.status === 'completed') {
+    const activeIds = members.value.filter((member) => member.status === 'active').map((member) => member.id);
+    const retained = orderedMemberIds.value.filter((id) => activeIds.includes(id));
+    orderedMemberIds.value = [...retained, ...activeIds.filter((id) => !retained.includes(id))];
+  }
+
   if (!settingsRes.error && settingsRes.data) {
     settings.value = settingsRes.data as GroupSettings;
     settingsForm.bank_name = settings.value.bank_name;
     settingsForm.account_name = settings.value.account_name;
     settingsForm.account_number = settings.value.account_number;
   }
+}
+
+function movePayoutMember(index: number, offset: -1 | 1) {
+  const target = index + offset;
+  if (target < 0 || target >= orderedMemberIds.value.length) return;
+  const updated = [...orderedMemberIds.value];
+  [updated[index], updated[target]] = [updated[target], updated[index]];
+  orderedMemberIds.value = updated;
+}
+
+async function startCycle() {
+  cycleError.value = '';
+  const payoutAmount = parseAmountInput(cycleForm.payout_amount);
+  const memberIds = orderedMembers.value.map((member) => member.id);
+  if (!payoutAmount || payoutAmount <= 0) {
+    cycleError.value = 'Enter a payout amount greater than zero.';
+    return;
+  }
+  if (!cycleForm.starts_on) {
+    cycleError.value = 'Choose the first payout date.';
+    return;
+  }
+  if (memberIds.length === 0) {
+    cycleError.value = 'Add at least one active member first.';
+    return;
+  }
+
+  cycleBusy.value = true;
+  const { error } = await supabase.rpc('start_ajo_cycle', {
+    p_payout_amount: payoutAmount,
+    p_frequency: cycleForm.frequency,
+    p_starts_on: cycleForm.starts_on,
+    p_member_ids: memberIds,
+  });
+  cycleBusy.value = false;
+  if (error) {
+    cycleError.value = error.message;
+    return;
+  }
+  showCycleForm.value = false;
+  await loadAll();
+}
+
+async function markPayoutSent(turn: AjoTurn) {
+  if (!window.confirm(`Mark the ${formatNaira(currentCycle.value?.payout_amount ?? 0)} payout to ${turn.member_name} as sent?`)) return;
+  payoutError.value = '';
+  payoutBusy.value = true;
+  const { error } = await supabase.rpc('mark_ajo_turn_paid', { p_turn_id: turn.id, p_admin_note: '' });
+  payoutBusy.value = false;
+  if (error) {
+    payoutError.value = error.message;
+    return;
+  }
+  await loadAll();
 }
 
 onMounted(loadAll);
@@ -599,7 +905,6 @@ function openMemberModal(m?: Profile) {
   memberForm.full_name = m?.full_name ?? '';
   memberForm.phone = m?.phone ?? '';
   memberForm.email = m?.email ?? '';
-  memberForm.contribution_amount = formatAmountValue(m ? Number(m.contribution_amount) : null);
   memberForm.opening_balance = '';
   memberForm.status = m?.status ?? 'active';
   if (m) selectedMember.value = m;
@@ -608,12 +913,7 @@ function openMemberModal(m?: Profile) {
 
 async function saveMember() {
   memberError.value = '';
-  const contributionAmount = parseAmountInput(memberForm.contribution_amount);
   const openingBalance = parseAmountInput(memberForm.opening_balance) ?? 0;
-  if (!contributionAmount || contributionAmount <= 0) {
-    memberError.value = 'Enter a contribution amount greater than zero.';
-    return;
-  }
   if (openingBalance < 0) {
     memberError.value = 'Opening balance cannot be negative.';
     return;
@@ -627,7 +927,6 @@ async function saveMember() {
         full_name: memberForm.full_name.trim(),
         phone: memberForm.phone.trim(),
         email: memberForm.email.trim() || null,
-        contribution_amount: contributionAmount,
         status: memberForm.status,
       })
       .eq('id', editingMember.value.id);
@@ -646,7 +945,6 @@ async function saveMember() {
       full_name: memberForm.full_name.trim(),
       phone: memberForm.phone.trim(),
       email: memberForm.email.trim(),
-      contribution_amount: contributionAmount,
       opening_balance: openingBalance,
       status: memberForm.status,
       role: 'member',
@@ -701,6 +999,7 @@ async function submitAdjustment() {
     type: 'adjustment',
     note: adjustForm.reason.trim(),
     created_by: profile.value?.id,
+    turn_id: currentTurn.value?.id ?? null,
   });
   adjustBusy.value = false;
   if (error) {
@@ -747,6 +1046,73 @@ async function saveSettings() {
   }
   settingsSaved.value = true;
   setTimeout(() => (settingsSaved.value = false), 3000);
+}
+
+async function saveLoanSettings() {
+  loanSettingsError.value = '';
+  loanSettingsSaved.value = false;
+  const rate = Number(loanSettingsForm.monthly_interest_rate);
+  const terms = loanSettingsForm.allowed_terms
+    .split(',')
+    .map((term) => Number(term.trim()));
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    loanSettingsError.value = 'Enter a monthly interest rate from 0 to 100.';
+    return;
+  }
+  if (terms.length === 0 || terms.length > 24 || terms.some((term) => !Number.isInteger(term) || term < 1 || term > 120)) {
+    loanSettingsError.value = 'Enter between 1 and 24 repayment terms, each from 1 to 120 months.';
+    return;
+  }
+  const uniqueTerms = [...new Set(terms)].sort((a, b) => a - b);
+  if (uniqueTerms.length !== terms.length) {
+    loanSettingsError.value = 'Each repayment term must be unique.';
+    return;
+  }
+
+  loanSettingsBusy.value = true;
+  const { error } = await supabase.from('loan_settings').update({
+    monthly_interest_rate: rate,
+    allowed_terms_months: uniqueTerms,
+    updated_at: new Date().toISOString(),
+  }).eq('id', 1);
+  loanSettingsBusy.value = false;
+  if (error) {
+    loanSettingsError.value = error.message;
+    return;
+  }
+  loanSettingsSaved.value = true;
+  await loadAll();
+  setTimeout(() => (loanSettingsSaved.value = false), 3000);
+}
+
+async function reviewLoan(application: LoanApplication, decision: 'approved' | 'declined') {
+  if (!window.confirm(`${decision === 'approved' ? 'Approve' : 'Decline'} ${memberName(application.member_id)}'s loan application?`)) return;
+  loanError.value = '';
+  loanBusy.value = true;
+  const { error } = await supabase.rpc('review_loan_application', {
+    p_application_id: application.id,
+    p_decision: decision,
+    p_admin_note: '',
+  });
+  loanBusy.value = false;
+  if (error) {
+    loanError.value = error.message;
+    return;
+  }
+  await loadAll();
+}
+
+async function markLoanDisbursed(application: LoanApplication) {
+  if (!window.confirm(`Record the approved ${formatNaira(application.principal)} loan for ${memberName(application.member_id)} as paid out?`)) return;
+  loanError.value = '';
+  loanBusy.value = true;
+  const { error } = await supabase.rpc('mark_loan_disbursed', { p_application_id: application.id });
+  loanBusy.value = false;
+  if (error) {
+    loanError.value = error.message;
+    return;
+  }
+  await loadAll();
 }
 </script>
 
