@@ -7,6 +7,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const isAuthPage = isLoginPage || isAdminRegistrationPage;
   const destination = profile.value?.role === 'admin' ? '/admin' : '/dashboard';
 
+  // Admin registration is an intentionally public entry point. The Edge
+  // Function enforces the invite code and whether this caller may register.
+  if (isAdminRegistrationPage) return;
+
   // A valid session must have an active profile. useAuth discards sessions
   // that are missing a profile or belong to an inactive account.
   if (user.value && (!profile.value || profile.value.status !== 'active')) {
@@ -20,15 +24,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (user.value && profile.value) {
     if (isLoginPage || to.path === '/') {
       return navigateTo(destination, { replace: true });
-    }
-
-    if (isAdminRegistrationPage) {
-      // The registration function allows active admins to invite another
-      // admin. Keep this page available to them; members stay in their area.
-      if (profile.value.role !== 'admin') {
-        return navigateTo('/dashboard', { replace: true });
-      }
-      return;
     }
 
     if (to.path.startsWith('/admin') && profile.value.role !== 'admin') {
